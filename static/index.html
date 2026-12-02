@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AM Web Rust — Browser Render Test</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; background: #1a1a2e; color: #eee; }
+    h1 { color: #e94560; }
+    .panel { background: #16213e; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+    button { background: #e94560; color: white; border: none; padding: 0.6em 1.2em; border-radius: 4px; cursor: pointer; font-size: 1rem; }
+    button:hover { background: #c73652; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    pre { background: #0f3460; padding: 1rem; border-radius: 4px; overflow-x: auto; font-size: 0.85rem; }
+    canvas { max-width: 100%; border: 1px solid #e94560; border-radius: 4px; }
+    .status { padding: 0.5em; border-radius: 4px; margin: 0.5em 0; }
+    .ok { background: #1a5e1a; }
+    .err { background: #5e1a1a; }
+    .wait { background: #5e4a1a; }
+  </style>
+</head>
+<body>
+  <h1>AM Web Rust — Browser Renderer</h1>
+  <p>Rust core (XML parse · bezier · easing) + WebGPU + WebCodecs in the browser.</p>
+
+  <div class="panel">
+    <h3>1. WASM Init</h3>
+    <button id="btnInit" onclick="initWasm()">Initialize WASM</button>
+    <div id="initStatus" class="status wait">—</div>
+  </div>
+
+  <div class="panel">
+    <h3>2. Parse Template</h3>
+    <input type="file" id="fileInput" accept=".zip" />
+    <button id="btnParse" onclick="parseFile()" disabled>Parse XML</button>
+    <div id="parseStatus" class="status wait">—</div>
+    <pre id="parseOut"></pre>
+  </div>
+
+  <div class="panel">
+    <h3>3. Render Frame</h3>
+    <button id="btnRender" onclick="renderOneFrame()" disabled>Render One Frame</button>
+    <canvas id="canvas" width="1080" height="1920" style="display:none"></canvas>
+    <div id="renderStatus" class="status wait">—</div>
+  </div>
+
+  <div class="panel">
+    <h3>4. Export Video</h3>
+    <button id="btnExport" onclick="exportVideo()" disabled>Export MP4/WebM</button>
+    <div id="exportStatus" class="status wait">—</div>
+    <pre id="exportOut"></pre>
+    <video id="preview" controls style="max-width:100%; display:none; border-radius:4px;"></video>
+  </div>
+
+  <script type="module">
+    import init, { parse_scene, get_template_info, cubic_bezier_am, named_easing } from './pkg/am_web_rust.js';
+    import { loadAmPackage, exportVideo, parseAmXml, getTemplateSlots } from './src/runtime.ts';
+
+    window.initWasm = async function() {
+      const el = document.getElementById('initStatus');
+      try {
+        await init();
+        el.className = 'status ok'; el.textContent = 'WASM initialized ✓';
+        document.getElementById('btnParse').disabled = false;
+        document.getElementById('btnRender').disabled = false;
+      } catch(e) {
+        el.className = 'status err'; el.textContent = 'FAILED: ' + e.message;
+      }
+    };
+
+    let project = null;
+    let slots = null;
+    let mediaMap = null;
+
+    window.parseFile = async function() {
+      const file = document.getElementById('fileInput').files[0];
+      if (!file) { alert('Select a .zip AM package first'); return; }
+      const el = document.getElementById('parseStatus');
+      el.className = 'status wait'; el.textContent = 'Reading...';
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const pkg = await loadAmPackage(bytes);
+        mediaMap = pkg.media;
+
+        // Parse with Rust
+        project = await parseAmXml(pkg.xml);
+        slots = await getTemplateSlots(pkg.xml);
+
+        el.className = 'status ok';
+        el.textContent = `Parsed: ${project.exportWidth}×${project.exportHeight} @ ${project.fps}fps · ${project.layers.length} layers`;
+        document.getElementById('parseOut').textContent =
+          JSON.stringify({ width: project.exportWidth, height: project.exportHeight, fps: project.fps, layers: project.layers.length, slots: slots.slots.length }, null, 2);
+        document.getElementById('btnExport').disabled = false;
+      } catch(e) {
+        el.className = 'status err'; el.textContent = 'FAILED: ' + e.message;
+        console.error(e);
+      }
+    };
+
+    window.renderOneFrame = async function() {
+      if (!project) return;
+      const el = document.getElementById('renderStatus');
+      el.className = 'status wait'; el.textContent = 'Rendering...';
+      try {
+        const canvas = document.getElementById('canvas');
+        canvas.width = project.exportWidth;
+        canvas.height = project.exportHeight;
+        canvas.style.display = 'block';
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#1a1a2e';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Draw each layer's media (first clip only for preview)
+        let idx = 0;
+        for (const layer of project.layers) {
+          for (const clip of layer.clips) {
+            if (clip.mediaId && mediaMap.has(clip.mediaId)) {
+              const blob = mediaMap.get(clip.mediaId);
+              const img = await createImageBitmap(blob);
+              ctx.globalAlpha = layer.transform.opacity;
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              ctx.fillStyle = '#fff';
+              ctx.font = '24px monospace';
+              ctx.fillText(`[${idx++}] ${layer.name}`, 20, 40);
+            }
+          }
+        }
+        el.className = 'status ok'; el.textContent = `Rendered ${project.layers.length} layer(s)`;
+      } catch(e) {
+        el.className = 'status err'; el.textContent = 'FAILED: ' + e.message;
+      }
+    };
+
+    window.exportVideo = async function() {
+      if (!project || !mediaMap) return;
+      const el = document.getElementById('exportStatus');
+      el.className = 'status wait'; el.textContent = 'Encoding...';
+      try {
+        const mediaBlobs = {};
+        for (const [k, v] of mediaMap) {
+          mediaBlobs[k] = new Blob([v]);
+        }
+        const result = await exportVideo({
+          project,
+          media: mediaBlobs,
+          width: project.exportWidth,
+          height: project.exportHeight,
+          fps: project.fps,
+          format: 'webm',
+          onProgress: (r) => { el.textContent = `Encoding ${(r*100).toFixed(0)}%`; },
+        });
+        el.className = 'status ok';
+        el.textContent = `Done: ${result.totalFrames} frames, ${result.duration.toFixed(1)}s`;
+        document.getElementById('exportOut').textContent =
+          `Blob: ${result.blob.size} bytes · ${result.width}×${result.height} @ ${result.fps}fps`;
+        const url = URL.createObjectURL(result.blob);
+        const vid = document.getElementById('preview');
+        vid.src = url;
+        vid.style.display = 'block';
+      } catch(e) {
+        el.className = 'status err'; el.textContent = 'FAILED: ' + e.message;
+        console.error(e);
+      }
+    };
+  </script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+/target
+/pkg
+*.wasm
+*.js.map
+node_modules/
+dist/
+.DS_Store
+.github/
+!static/
+!.gitignore

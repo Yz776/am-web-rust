@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<scene width="1080" height="1920" exportWidth="1080" exportHeight="1920" fps="30" totalTime="4000">
+  <layer id="l1" name="Photo 1">
+    <transform location="0,0,0" scale="1,1,1" rotation="0" opacity="1"/>
+    <clip start="0" duration="1" inPoint="0" speed="1" mediaId="amproj:one.png">
+      <keyframe t="0" v="0" e="linear"/>
+      <keyframe t="1" v="1" e="easeOut"/>
+    </clip>
+  </layer>
+  <layer id="l2" name="Photo 2">
+    <transform location="0,0,0" scale="1,1,1" rotation="0" opacity="1"/>
+    <clip start="1" duration="1" inPoint="0" speed="1" mediaId="amproj:two.png">
+      <keyframe t="0" v="0" e="linear"/>
+      <keyframe t="1" v="1" e="easeIn"/>
+    </clip>
+  </layer>
+  <layer id="l3" name="Text">
+    <transform location="0,960,0" scale="1,1,1" rotation="0" opacity="0.9"/>
+    <clip start="0" duration="4" inPoint="0" speed="1">
+      <keyframe t="0" v="0" e="linear"/>
+      <keyframe t="0.5" v="1" e="easeInOut"/>
+      <keyframe t="1" v="1" e="linear"/>
+    </clip>
+  </layer>
+</scene>
