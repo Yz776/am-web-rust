@@ -52,7 +52,7 @@ video{max-width:480px;border-radius:4px;border:1px solid #333}
 
 <h2>4 · Compare vs Reference (optional)</h2>
 <div class="row">
-  <button id="btnDiff" onclick="doCompare()" disabled>Render All Frames &amp; Diff</button>
+  <button id="btnDiff" onclick="doCompare()" disabled>Render All Frames & Diff</button>
   <span id="diffStatus" class="status wait">—</span>
 </div>
 <div id="diffArea" style="display:flex;gap:1rem;flex-wrap:wrap;margin-top:.5rem"></div>
@@ -68,6 +68,20 @@ video{max-width:480px;border-radius:4px;border:1px solid #333}
   <video id="videoPreview" controls style="display:none"></video>
   <a id="downloadLink" style="display:none"></a>
 </div>
+
+<!-- Non-module script for inline handlers (executed first, before module) -->
+<script>
+// These functions are available to inline onclick handlers immediately
+window.doInit            = undefined;
+window.doParseFile       = undefined;
+window.doLoadFixture     = undefined;
+window.seekTo            = undefined;
+window.drawCurrentFrame  = undefined;
+window.togglePlay        = undefined;
+window.doCompare         = undefined;
+window.doExportWebM      = undefined;
+window.doExportMP4       = undefined;
+</script>
 
 <script type="module">
 import { initWasm, extractZip, parseScene, drawFrame, exportVideo, exportFrames }
@@ -93,7 +107,7 @@ window.doInit = async function () {
   const el = document.getElementById('initStatus');
   try { await initWasm(); wasmReady=true; el.className='status ok'; el.textContent='WASM loaded ✓';
     document.getElementById('btnParse').disabled=false;
-  } catch(e) { el.className='status err'; el.textContent='FAILED: '+e.message; }
+  } catch(e) { el.className='status err'; el.textContent='FAILED: '+e.message; console.error(e); }
 };
 let wasmReady=false;
 
@@ -117,7 +131,7 @@ window.doParseFile = async function () {
       mediaMap = new Map();
     }
     window.project = project;
-    console.log('project.clips:', JSON.stringify(project.clips.map(c=>({id:c.id,uri:c.mediaUri,start:c.start,dur:c.duration}))));
+    window.mediaMap = mediaMap;
     el.className='status ok';
     el.textContent = `${project.exportWidth}×${project.exportHeight} · ${project.fps}fps · ${project.duration.toFixed(1)}s · ${project.clips.length} clips`;
     document.getElementById('parseOut').textContent = JSON.stringify({

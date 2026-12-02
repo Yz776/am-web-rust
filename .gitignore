@@ -7,3 +7,4 @@ test_diag.*
 .DS_Store
 coverage/
 package-lock.json
+pkg/\npackage.json\nnode_modules/
