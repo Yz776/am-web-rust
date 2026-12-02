@@ -1,90 +1,82 @@
-# AM Web Rust
+## AM Web Rust — Pure Browser Renderer
 
-Pure-Rust core engine for Alight Motion project rendering in the browser.
+Rust WASM core + Canvas 2D renderer + VideoEncoder export for Alight Motion projects.
 
-## Architecture
+### What this is
+A standalone WASM module that parses Alight Motion project XMLs and renders frames entirely in-browser using pure Canvas 2D. No server-side rendering, no TypeScript runtime needed.
 
+### How it works
 ```
-┌─────────────────────────────────────────────────────┐
-│                   Browser (TypeScript)               │
-│  ┌──────────────┐   ┌─────────────┐   ┌───────────┐ │
-│  │ WebGPU       │   │ WebCodecs   │   │ MediaPool │ │
-│  │ Renderer     │   │ Encoder     │   │           │ │
-│  └──────┬───────┘   └──────┬──────┘   └─────┬─────┘ │
-│         │                  │                │        │
-│  ┌──────▼──────────────────▼────────────────▼─────┐ │
-│  │            Runtime layer (runtime.ts)          │ │
-│  │  - loadAmPackage()  - parseAmXml()            │ │
-│  │  - evalKeyframes()  - exportVideo()            │ │
-│  └──────────────────┬─────────────────────────────┘ │
-└─────────────────────┼───────────────────────────────┘
-                      │ WebAssembly
-┌─────────────────────▼───────────────────────────────┐
-│              Rust Core (WASM)                        │
-│  • xml.rs        — minimal XML parser              │
-│  • time.rs       — cubic bezier, easing, keyframes │
-│  • types.rs      — Project, Layer, Clip, etc.      │
-│  • am_import.rs  — AM scene → Project conversion   │
-└─────────────────────────────────────────────────────┘
+scene.xml ─► Rust WASM (parse_am_scene) ─► Project{clips[], slots[], kf_*}
+                                                      │
+               JS runtime ──┬──► evalClipProp(WASM) ─► transform per frame
+                            ├──► loadImageFromMap(createImageBitmap)
+                            ├──► Canvas 2D drawImage (positioned by matrix math)
+                            └──► VideoEncoder.encodeSync → Blob URL (WebM/MP4)
 ```
 
-**Why Rust?**  
-The XML parser, bezier math, and keyframe interpolation run inside the WASM
-module — they're deterministic, fast, and share zero allocation overhead with
-the JS garbage collector. The GPU and codec parts stay in TypeScript because
-WebGPU and WebCodecs APIs are JS-only.
+### Architecture
+- **Rust WASM** (`src/`): XML parser · easing engine · keyframe evaluator · AM scene importer
+- **JS Runtime** (`static/runtime.js`): ZIP unpacker · image loader · transform evaluator · Canvas 2D renderer · Gaussian blur · VideoEncoder export · PNG sequence export
+- **Test page** (`static/index.html`): Interactive UI with preview, playback, diff comparison, and video export
 
-## Build
+### Getting started
 
+#### Prerequisites
+- Node.js ≥ 18
+- `wasm-pack` installed: `curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh`
+
+#### Build
 ```bash
-# Install wasm-pack if you don't have it:
-cargo install wasm-pack
-
-# Build WASM
-wasm-pack build --target web --out-dir pkg
-
-# Serve locally
-python3 -m http.server 8080 --directory .
-# or use any static server pointing at static/
+cargo test --lib                              # Run unit tests
+wasm-pack build --target web --dev           # Build WASM bundle for browser
 ```
 
-## Test
-
+#### Serve & test
 ```bash
-# Run WASM unit tests in browser
-wasm-pack test --headless --chrome
-
-# Or run with node (no browser API needed for pure math tests)
-cargo test --lib
+npx serve static -p 3000          # or any static file server
+# Open http://localhost:3000
 ```
 
-## Usage (TypeScript)
-
-```typescript
-import init from './pkg/am_web_rust.js';
-import { loadAmPackage, exportVideo } from './src/runtime.ts';
-
-await init();
-const pkg = await loadAmPackage(zipBytes);
-const result = await exportVideo({
-  project: /* parsed from XML */,
-  media: { 'amproj:photo.png': blob },
-  width: 1080, height: 1920,
-  fps: 30, format: 'webm',
-});
-// result.blob is the exported video
+#### E2E test (Playwright)
+```bash
+npm install playwright
+node test_e2e.cjs
 ```
 
-## Current status
+### File map
+| File | Purpose |
+|---|---|
+| `src/xml.rs` | Lightweight XML parser (single/double quotes, entities, self-closing tags) |
+| `src/time.rs` | Cubic-bezier AM easing engine + named easings + `eval_keyframes_flat` |
+| `src/types.rs` | Core types: Clip, Transform, EffectInstance, MediaSlot, Project |
+| `src/am_import.rs` | Full AM scene importer — parses `<shape>`, `<media>`, `<transform>` |
+| `src/lib.rs` | WASM entry point, exposes all public APIs |
+| `src/tests.rs` | Unit tests (9 passing) |
+| `static/runtime.js` | Browser runtime: ZIP extract, parseScene, drawFrame, exportVideo |
+| `static/index.html` | Interactive test harness |
+| `tests/fixtures/` | Real AM project XML + test images used by unit + e2e tests |
 
-- ✅ XML parser (pure Rust, no DOM)
-- ✅ Cubic-bezier & named easing (AM precision, 32-bit float exact match)
-- ✅ Keyframe evaluation (binary search + easing interpolation)
-- ✅ AM scene importer (layers, clips, transforms)
-- ⏳ WebGPU renderer (skeleton in runtime.ts — full shader pipeline TBD)
-- ⏳ MP4 muxing (VP9/WebM working, H.264 via WebCodecs needs encoder support check)
-- ❌ Effect shaders (port pending — ~8K lines of GLSL)
+### Key API
+```js
+// Initialize WASM
+await initWasm();
 
-## License
+// Parse a scene XML string
+const project = await parseScene(xmlString);
 
-MIT
+// Draw one frame at time `t` seconds onto a canvas element
+await drawFrame(project, t, canvas, mediaMap);
+
+// Export full video as Blob URL (WebM or MP4)
+const url = await exportVideo(project, mediaMap, { fps: 30 });
+
+// Or render every Nth frame for comparison
+const frames = await exportFrames(project, mediaMap, { fps: 30, step: 5 });
+```
+
+### Notes
+- AM stores sizes in "half pixels" — `property value * 2` = real export size
+- The WASM module exports `eval_keyframes_flat(times, values, time, fallback)` for fast JS-side evaluation without loading the full clip structure
+- Gaussian blur is currently CPU-only (two-pass separable filter on ImageData)
+- Video export uses `VideoEncoder` with H.264/VP9 codec fallback chain matching the reference `am-web` pipeline

@@ -3,3 +3,6 @@ pkg/
 target/
 *.test.js
 test_e2e.*
+test_diag.*
+.DS_Store
+coverage/
