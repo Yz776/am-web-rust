@@ -112,3 +112,24 @@ fn build_project_fixture() {
     println!("OK fixture built: {} clips, {} tracks, {} slots",
              proj.clips.len(), proj.tracks.len(), proj.slots.len());
 }
+#[test]
+fn build_project_real_fixture() {
+    use crate::am_import::build_project;
+    let xml = std::fs::read_to_string("tests/fixtures/scene.xml")
+        .expect("cannot read scene.xml from fixture");
+    eprintln!("fixture xml len={}", xml.len());
+    eprintln!("first 80 bytes: {:?}", &xml.as_bytes()[..xml.len().min(80)]);
+    let proj = build_project(&xml).expect("build_project failed on real fixture");
+    assert_eq!(proj.canvas_width, 1080);
+    assert_eq!(proj.canvas_height, 1920);
+    assert!((proj.duration - 4.0).abs() < 0.01);
+    assert_eq!(proj.clips.len(), 2);
+    assert_eq!(proj.clips[0].media_uri, "amproj:one.png");
+    assert_eq!(proj.clips[1].media_uri, "amproj:two.png");
+    // Check keyframes were parsed from <kf> children
+    let c0 = &proj.clips[0];
+    assert!(!c0.kf_times.is_empty(), "clip 0 should have kf arrays");
+    eprintln!("clip0 kf_times.len()={} kf_values.len()={}", c0.kf_times.len(), c0.kf_values.len());
+    assert!(c0.kf_values.len() >= 6, "clip 0 should have at least 6 kf property arrays, got {}", c0.kf_values.len());
+    eprintln!("✅ real fixture OK: {} clips, kf_props={}", proj.clips.len(), c0.kf_times.len());
+}

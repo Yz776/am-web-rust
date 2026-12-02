@@ -11,9 +11,9 @@ use wasm_bindgen::prelude::*;
 fn parse_cf_keyframe(node: &XmlNode) -> Keyframe {
     let t = node.f32_attr("t", 0.0);
     let v_str = node.attr("v").unwrap_or_default();
+    // For scalar properties, just take the first value
     let v = v_str.split(',').next().unwrap_or("0").trim().parse::<f32>().unwrap_or(0.0);
     let e_raw = node.attr("e").unwrap_or_else(|| "linear".to_string());
-    // Parse easing
     let parts: Vec<&str> = e_raw.split_whitespace().collect();
     let (easing, curve) = if parts.first() == Some(&"cubicBezier") && parts.len() >= 5 {
         let pts: Vec<f32> = parts[1..5].iter().flat_map(|s| s.parse::<f32>().ok()).collect();
@@ -26,6 +26,29 @@ fn parse_cf_keyframe(node: &XmlNode) -> Keyframe {
     Keyframe { time: t, value: v, easing, curve, am: None }
 }
 
+/// Read keyframes from a `<scale>` / `<location>` element where each `<kf>` has `v="x,y"`.
+/// Returns (times, xs, ys) parallel arrays.
+fn read_vec2_kfs(node: &XmlNode) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<String>) {
+    let mut times = Vec::new();
+    let mut xs = Vec::new();
+    let mut ys = Vec::new();
+    let mut easings = Vec::new();
+    for kf in node.children.iter().filter(|c| c.tag == "kf") {
+        let t = kf.f32_attr("t", 0.0);
+        let v_str = kf.attr("v").unwrap_or_default();
+        let parts: Vec<f32> = v_str.split(',').map(|s| s.trim().parse().unwrap_or(0.0)).collect();
+        let x = parts.first().copied().unwrap_or(0.0);
+        let y = parts.get(1).copied().unwrap_or(0.0);
+        let e_raw = kf.attr("e").unwrap_or_else(|| "linear".to_string());
+        times.push(t);
+        xs.push(x);
+        ys.push(y);
+        easings.push(e_raw);
+    }
+    (times, xs, ys, easings)
+}
+
+// read_kf_vec kept for scalar properties; use read_vec2_kfs for vec2
 fn read_kf_vec(node: &XmlNode) -> Vec<Keyframe> {
     node.children.iter().filter(|c| c.tag == "kf").map(parse_cf_keyframe).collect()
 }
@@ -177,16 +200,16 @@ pub fn build_project(xml: &str) -> Result<Project, String> {
                 kf_times.push(vec![0.0]);      kf_values.push(vec![v.get(0).copied().unwrap_or(0.0)]);      kf_easings.push(vec!["linear".into()]);
                 kf_times.push(vec![0.0]);      kf_values.push(vec![v.get(1).copied().unwrap_or(0.0)]);      kf_easings.push(vec!["linear".into()]);
             } else {
-                let kfs = read_kf_vec(ln);
-                for k in &kfs {
-                    let vs: Vec<f32> = k.value.to_string().split(',').map(|s|s.trim().parse().unwrap_or(0.0)).collect();
-                    if vs.len()>=2 {
-                        kf_times.push(vec![k.time]); kf_values.push(vec![vs[0]]); kf_easings.push(vec![k.easing.clone()]);
-                        kf_times.push(vec![k.time]); kf_values.push(vec![vs[1]]); kf_easings.push(vec![k.easing.clone()]);
+                let (times, xs, ys, easings) = read_vec2_kfs(ln);
+                if !times.is_empty() {
+                    for i in 0..times.len() {
+                        kf_times.push(vec![times[i]]); kf_values.push(vec![xs[i]]); kf_easings.push(vec![easings[i].clone()]);
+                        kf_times.push(vec![times[i]]); kf_values.push(vec![ys[i]]); kf_easings.push(vec![easings[i].clone()]);
                     }
+                } else {
+                    kf_times.push(vec![0.0]); kf_values.push(vec![cx]); kf_easings.push(vec!["linear".into()]);
+                    kf_times.push(vec![0.0]); kf_values.push(vec![cy]); kf_easings.push(vec!["linear".into()]);
                 }
-                if kf_times.is_empty(){ kf_times.push(vec![0.0]); kf_values.push(vec![cx]); kf_easings.push(vec!["linear".into()]);
-                                         kf_times.push(vec![0.0]); kf_values.push(vec![cy]); kf_easings.push(vec!["linear".into()]); }
             }
         } else {
             kf_times.push(vec![0.0]); kf_values.push(vec![cx]); kf_easings.push(vec!["linear".into()]);
@@ -204,16 +227,16 @@ pub fn build_project(xml: &str) -> Result<Project, String> {
                 kf_times.push(vec![0.0]); kf_values.push(vec![p.get(0).copied().unwrap_or(1.0)]); kf_easings.push(vec!["linear".into()]);
                 kf_times.push(vec![0.0]); kf_values.push(vec![p.get(1).copied().unwrap_or(1.0)]); kf_easings.push(vec!["linear".into()]);
             } else {
-                let kfs = read_kf_vec(sc);
-                for k in &kfs {
-                    let vs: Vec<f32> = k.value.to_string().split(',').map(|s|s.trim().parse().unwrap_or(0.0)).collect();
-                    if vs.len()>=2 {
-                        kf_times.push(vec![k.time]); kf_values.push(vec![vs[0]]); kf_easings.push(vec![k.easing.clone()]);
-                        kf_times.push(vec![k.time]); kf_values.push(vec![vs[1]]); kf_easings.push(vec![k.easing.clone()]);
+                let (times, xs, ys, easings) = read_vec2_kfs(sc);
+                if !times.is_empty() {
+                    for i in 0..times.len() {
+                        kf_times.push(vec![times[i]]); kf_values.push(vec![xs[i]]); kf_easings.push(vec![easings[i].clone()]);
+                        kf_times.push(vec![times[i]]); kf_values.push(vec![ys[i]]); kf_easings.push(vec![easings[i].clone()]);
                     }
+                } else {
+                    kf_times.push(vec![0.0]); kf_values.push(vec![sx]); kf_easings.push(vec!["linear".into()]);
+                    kf_times.push(vec![0.0]); kf_values.push(vec![sy]); kf_easings.push(vec!["linear".into()]);
                 }
-                if kf_times.is_empty(){ kf_times.push(vec![0.0]); kf_values.push(vec![sx]); kf_easings.push(vec!["linear".into()]);
-                                         kf_times.push(vec![0.0]); kf_values.push(vec![sy]); kf_easings.push(vec!["linear".into()]); }
             }
         } else {
             kf_times.push(vec![0.0]); kf_values.push(vec![sx]); kf_easings.push(vec!["linear".into()]);
