@@ -316,6 +316,49 @@ pub fn parse_am_scene(xml: &str) -> JsValue {
                 jset(&co,"z",c.z);          jset(&co,"mediaUri",c.media_uri.clone());
                 jset(&co,"fit",c.fit.clone());jset(&co,"effectsCount",c.effects.len() as i32);
                 jset(&co,"kfPropCount",c.kf_times.len() as i32);
+                // Export keyframe data as typed arrays per property
+                let kt = js_sys::Uint32Array::new_with_length(c.kf_times.len() as u32);
+                for (i, prop_t) in c.kf_times.iter().enumerate() {
+                    kt.set_index(i as u32, prop_t.len() as u32);
+                }
+                // Flatten all keyframe times/values/easings into single arrays
+                let all_times  = js_sys::Float32Array::new_with_length(
+                    c.kf_times.iter().map(|v| v.len()).sum::<usize>() as u32);
+                let all_values = js_sys::Float32Array::new_with_length(
+                    c.kf_values.iter().map(|v| v.len()).sum::<usize>() as u32);
+                let all_easings = js_sys::Array::new();
+                let mut ti = 0u32;
+                let mut vi = 0u32;
+                for pi in 0..c.kf_times.len() {
+                    for t in &c.kf_times[pi] {
+                        all_times.set_index(ti, *t); ti += 1;
+                    }
+                    for v in &c.kf_values[pi] {
+                        all_values.set_index(vi, *v); vi += 1;
+                    }
+                    for e in &c.kf_easings[pi] {
+                        all_easings.push(&JsValue::from(e.as_str()));
+                    }
+                }
+                jset(&co, "kf_times_all",  JsValue::from(all_times));
+                jset(&co, "kf_values_all", JsValue::from(all_values));
+                jset(&co, "kf_easings_all",all_easings);
+                jset(&co, "kf_prop_lens",  JsValue::from(kt));
+                // Export effects array
+                let ea = js_sys::Array::new();
+                for ef in &c.effects {
+                    let eo = js_sys::Object::new();
+                    jset(&eo, "id", ef.id.clone());
+                    let pa = js_sys::Array::new();
+                    for pp in &ef.params {
+                        let po = js_sys::Object::new();
+                        jset(&po, "name", pp.name.clone()); jset(&po, "value", pp.value);
+                        pa.push(&po.into());
+                    }
+                    jset(&eo, "params", &pa);
+                    ea.push(&eo.into());
+                }
+                jset(&co, "effects", &ea);
                 ca.push(&co.into());
             }
             jset(&obj, "clips", &ca);

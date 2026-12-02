@@ -243,12 +243,14 @@ pub fn named_easing_wrap(name: &str, t: f32) -> f32 {
     named_easing(name, t)
 }
 
-/// Evaluate parallel keyframe arrays. `times`, `values`, `easings` are same-length.
-pub fn eval_keyframes_flat(times: &[f32], values: &[f32], easings: &[String], time: f32, fallback: f32) -> f32 {
-    let kfs: Vec<Keyframe> = times.iter().zip(values.iter()).zip(easings.iter())
-        .map(|((t, v), e)| Keyframe {
+#[wasm_bindgen]
+/// Evaluate parallel keyframe arrays. `times`, `values` are same-length float32 arrays.
+/// All keyframes use linear easing.
+pub fn eval_keyframes_flat(times: &[f32], values: &[f32], time: f32, fallback: f32) -> f32 {
+    let kfs: Vec<Keyframe> = times.iter().zip(values.iter())
+        .map(|(t, v)| Keyframe {
             time: *t, value: *v,
-            easing: e.clone(),
+            easing: "linear".to_string(),
             curve: None, am: None,
         })
         .collect();
