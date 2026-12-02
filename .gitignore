@@ -6,3 +6,4 @@ test_e2e.*
 test_diag.*
 .DS_Store
 coverage/
+package-lock.json
