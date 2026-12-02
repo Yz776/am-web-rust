@@ -12,6 +12,23 @@ js-sys = "0.3.77"
 web-sys = { version = "0.3.77", features = [
   "console",
   "HtmlCanvasElement",
+  "Document",
+  "Window",
+  "WebGl2RenderingContext",
+  "VideoEncoder",
+  "VideoEncoderConfig",
+  "VideoEncoderEncodeOptions",
+  "VideoFrame",
+  "AudioEncoder",
+  "AudioEncoderConfig",
+  "EncodedAudioChunk",
+  "EncodedVideoChunk",
+  "MediaRecorder",
+  "OffscreenCanvas",
+  "Gpu",
+  "GpuAdapter",
+  "GpuDevice",
+  "Navigator",
 ] }
 
 [dev-dependencies]

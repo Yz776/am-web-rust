@@ -1,29 +1,29 @@
-// Core data types — plain Rust, no derive(Clone/Copy) requirements from wasm-bindgen.
-// All fields are primitive or Box<String>.
+// Core data types — plain Rust structs, no serde dependency.
+// wasm_bindgen attrs are kept only where types are JS-exposed directly.
 
-/// A cubic bezier easing curve (AM variant).
-#[derive(Debug, Clone)]
+use wasm_bindgen::prelude::*;
+
+/* ── easing ─────────────────────────────────────────────────────────────── */
+
+/// Cubic bezier control points for an AM easing curve.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EasingCurve {
-    pub x1: f32,
-    pub y1: f32,
-    pub x2: f32,
-    pub y2: f32,
+    pub x1: f32, pub y1: f32,
+    pub x2: f32, pub y2: f32,
+}
+impl Default for EasingCurve {
+    fn default() -> Self { Self { x1:0.25,y1:0.25,x2:0.75,y2:0.75 } }
+}
+impl EasingCurve {
+    pub fn new(x1:f32,y1:f32,x2:f32,y2:f32) -> Self { Self{x1,y1,x2,y2} }
 }
 
-/// Kinds of Alight-Motion easing.
-#[derive(Debug, Clone, PartialEq)]
+/// Kinds of AM-specific easing curves.
+#[derive(Debug,Clone,Copy,PartialEq)]
 pub enum AmEasingKind {
-    CubicBezier,
-    Elastic,
-    Bounce,
-    Cyclic,
-    Step,
-    ElasticStep,
-    Random,
-    Reverse,
-    Linear,
+    CubicBezier, Elastic, Bounce, Cyclic, Step,
+    ElasticStep, Random, Reverse, Linear,
 }
-
 impl AmEasingKind {
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -40,93 +40,150 @@ impl AmEasingKind {
     }
 }
 
-/// An easing of Alight Motion.
+/// A named AM easing description carried alongside keyframes.
 #[derive(Debug, Clone)]
 pub struct AmEasing {
     pub kind: AmEasingKind,
     pub args: Vec<f32>,
 }
 
-/// A single keyframe.
+/// One scalar keyframe sample (time, value, easing).
 #[derive(Debug, Clone)]
 pub struct Keyframe {
-    pub time: f32,
+    pub time:  f32,
     pub value: f32,
     pub easing: String,
     pub curve: Option<EasingCurve>,
-    pub am: Option<AmEasing>,
+    pub am:    Option<AmEasing>,
 }
 
-/// Transform data for a layer.
-#[derive(Debug, Clone)]
-pub struct Transform {
-    pub loc_x: f32, pub loc_y: f32, pub loc_z: f32,
-    pub s_x: f32,  pub s_y: f32,  pub s_z: f32,
-    pub rotation: f32,
-    pub opacity: f32,
+/* ── clip / track ────────────────────────────────────────────────────────── */
+
+#[derive(Debug,Clone,Default)]
+pub struct EffectParam {
+    pub name:  String,
+    pub value: f32,
 }
 
-/// One clip on a layer.
-#[derive(Debug, Clone)]
+#[derive(Debug,Clone)]
+pub struct EffectInstance {
+    pub id:     String,
+    pub hidden: bool,
+    pub params: Vec<EffectParam>,
+}
+
+#[derive(Debug,Clone,Copy,PartialEq)]
+#[wasm_bindgen]
+pub enum ClipKind { Video, Image, Audio, Text, Overlay }
+impl ClipKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ClipKind::Video   => "video",
+            ClipKind::Image   => "image",
+            ClipKind::Audio   => "audio",
+            ClipKind::Text    => "text",
+            ClipKind::Overlay => "overlay",
+        }
+    }
+}
+
+#[derive(Debug,Clone,Copy,PartialEq)]
+#[wasm_bindgen]
+pub enum TrackKind { Video, Audio, Text, Overlay }
+impl TrackKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            TrackKind::Video   => "video",
+            TrackKind::Audio   => "audio",
+            TrackKind::Text    => "text",
+            TrackKind::Overlay => "overlay",
+        }
+    }
+}
+
+/// One clip sitting on a timeline track.
+#[derive(Debug,Clone)]
 pub struct Clip {
-    pub start: f32,
+    pub id:       String,
+    pub track_id: String,
+    pub kind:     ClipKind,
+    pub name:     String,
+    pub start:    f32,       // seconds on project timeline
     pub duration: f32,
     pub in_point: f32,
-    pub speed: f32,
-    pub media_id: Option<String>,
-    pub keyframes: Vec<Keyframe>,
+    pub speed:    f32,
+    pub rect_w:   f32,
+    pub rect_h:   f32,
+    pub z:        i32,
+    pub fit:      String,
+    pub volume:   f32,
+    pub fade_in:  f32,
+    pub fade_out: f32,
+    pub color:    String,
+    pub media_uri: String,
+    pub effects:  Vec<EffectInstance>,
+    /// Parallel per-property keyframe arrays.
+    /// Index mapping: 0,1=location-x/y  2=rotation  3=opacity  4,5=scale-x/y
+    pub kf_times:     Vec<Vec<f32>>,
+    pub kf_values:    Vec<Vec<f32>>,
+    pub kf_easings:   Vec<Vec<String>>,
 }
 
-/// One effect instance applied to a layer.
-#[derive(Debug, Clone)]
-pub struct EffectInstance {
-    pub effect_id: String,
-    pub params: Vec<(String, f32)>,
-    pub keyframes: Vec<Keyframe>,
+/// One timeline lane.
+#[derive(Debug,Clone)]
+pub struct Track {
+    pub id:     String,
+    pub kind:   TrackKind,
+    pub name:   String,
+    pub muted:  bool,
+    pub locked: bool,
+    pub height: i32,
+    pub clips: Vec<usize>, // indices into Project.clips
+}
+impl Track {
+    pub fn new(id: &str, kind: TrackKind, name: &str, height: i32) -> Self {
+        Self { id: id.to_string(), kind, name: name.to_string(), muted: false, locked: false, height, clips: Vec::new() }
+    }
 }
 
-/// One layer in the scene.
-#[derive(Debug, Clone)]
-pub struct Layer {
-    pub id: String,
-    pub name: String,
-    pub transform: Transform,
-    pub clips: Vec<Clip>,
-    pub effects: Vec<EffectInstance>,
-}
-
-/// A media slot that must be filled by the user.
-#[derive(Debug, Clone)]
+/// A user-provided media slot (photo/video/audio file the template asks for).
+#[derive(Debug,Clone)]
 pub struct MediaSlot {
-    pub uri: String,
-    pub file: String,
-    pub name: String,
-    pub kind: String,
-    pub width: u32,
-    pub height: u32,
-    pub duration: f32,
-    pub start: f32,
-    pub end: f32,
-    pub required: bool,
+    pub uri:       String,
+    pub file:      String,
+    pub name:      String,
+    pub kind:      String,
+    pub width:     u32,
+    pub height:    u32,
+    pub duration:  f32,
+    pub start:     f32,
+    pub end:       f32,
+    pub required:  bool,
     pub prefilled: bool,
-    pub number: u32,
+    pub number:    u32,
+}
+impl MediaSlot {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(uri:String, file:String, name:String, kind:String,
+               w:u32, h:u32, dur:f32, start:f32, end:f32,
+               req:bool, pref:bool, num:u32) -> Self {
+        Self { uri, file, name, kind, width:w, height:h, duration:dur, start, end, required:req, prefilled:pref, number:num }
+    }
 }
 
-/// The parsed Alight Motion project.
-#[derive(Debug, Clone)]
+/// Full Alight Motion project, ready for rendering.
+#[derive(Debug,Clone)]
 pub struct Project {
-    pub canvas_width:  u32,
+    pub id:           String,
+    pub name:         String,
+    pub canvas_width: u32,
     pub canvas_height: u32,
-    pub export_width:  u32,
+    pub export_width: u32,
     pub export_height: u32,
-    pub fps:           f32,
-    pub total_time:    f32,
-    pub layers:        Vec<Layer>,
-}
-
-/// Template info (project metadata + slot list).
-#[derive(Debug, Clone)]
-pub struct AmTemplate {
-    pub info: Project,
-    pub slots: Vec<MediaSlot>,
+    pub fps:          f32,
+    pub background:   String,
+    pub duration:     f32,
+    pub tracks:       Vec<Track>,
+    pub clips:        Vec<Clip>,
+    pub slots:        Vec<MediaSlot>,
 }

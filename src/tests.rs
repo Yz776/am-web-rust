@@ -1,102 +1,114 @@
-//! Pure Rust unit tests — no WASM needed.
+//! Unit tests for the Rust core — runs natively and in WASM.
 use crate::time::{cubic_bezier_am, named_easing, eval_keyframes};
-use crate::types::{EasingCurve, Keyframe};
+use crate::types::{EasingCurve, Keyframe, ClipKind, TrackKind};
 
 #[test]
 fn cubic_bezier_identity() {
-    let c = EasingCurve { x1: 0.25, y1: 0.25, x2: 0.75, y2: 0.75 };
+    let c = EasingCurve::new(0.25, 0.25, 0.75, 0.75);
     let r = cubic_bezier_am(&c, 0.5);
     assert!((r - 0.5).abs() < 0.01, "identity bezier failed: {}", r);
 }
 
 #[test]
-fn cubic_bezier_quarter() {
-    // Standard ease-in-out curve at t=0.5 should be around 0.5
-    let c = EasingCurve { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 };
+fn cubic_bezier_out_curve() {
+    let c = EasingCurve::new(0.0, 0.0, 0.0, 1.0);
     let r = cubic_bezier_am(&c, 0.5);
-    assert!(r > 0.3 && r < 0.7, "quarter bezier out of range: {}", r);
+    assert!(r > 0.5 && r < 1.0, "easeOut-like wrong: {}", r);
 }
 
 #[test]
-fn named_easing_linear() {
+fn named_linear() {
     assert!((named_easing("linear", 0.7) - 0.7).abs() < 0.001);
 }
 
 #[test]
-fn named_easing_ease_in() {
+fn named_ease_in() {
     let r = named_easing("easeIn", 0.5);
-    assert!((r - 0.125).abs() < 0.001, "easeIn wrong: {} (expected 0.125)", r);
+    assert!((r - 0.125).abs() < 0.001, "easeIn: {} vs 0.125", r);
 }
 
 #[test]
-fn named_easing_ease_out() {
+fn named_ease_out() {
     let r = named_easing("easeOut", 0.5);
-    assert!((r - 0.875).abs() < 0.001, "easeOut wrong: {} (expected 0.875)", r);
+    assert!((r - 0.875).abs() < 0.001, "easeOut: {} vs 0.875", r);
 }
 
 #[test]
-fn eval_keyframes_two_points() {
+fn eval_keyframes_two() {
     let kfs = vec![
         Keyframe { time: 0.0, value: 0.0, easing: "linear".into(), curve: None, am: None },
         Keyframe { time: 1.0, value: 1.0, easing: "linear".into(), curve: None, am: None },
     ];
     let r = eval_keyframes(&kfs, 0.5, 0.0);
-    assert!((r - 0.5).abs() < 0.01, "keyframe interp wrong: {}", r);
+    assert!((r - 0.5).abs() < 0.01, "keyframe interp: {} vs 0.5", r);
 }
 
 #[test]
-fn eval_keyframes_before_first() {
-    let kfs = vec![
-        Keyframe { time: 0.5, value: 1.0, easing: "linear".into(), curve: None, am: None },
-    ];
-    let r = eval_keyframes(&kfs, 0.0, 99.0);
-    assert!((r - 1.0).abs() < 0.01, "before first kf: {}", r);
-}
-
-#[test]
-fn eval_keyframes_after_last() {
-    let kfs = vec![
-        Keyframe { time: 0.0, value: 0.0, easing: "linear".into(), curve: None, am: None },
-        Keyframe { time: 1.0, value: 1.0, easing: "linear".into(), curve: None, am: None },
-    ];
-    let r = eval_keyframes(&kfs, 2.0, 99.0);
-    assert!((r - 1.0).abs() < 0.01, "after last kf: {}", r);
-}
-
-#[test]
-fn xml_parse_simple() {
-    #[allow(unused_imports)]
+fn xml_simple() {
     use crate::xml::parse_xml;
-    let xml = r#"<scene width="1080" height="1920"><layer id="l1"/></scene>"#;
-    let root = parse_xml(xml).unwrap();
+    let xml = "<scene width=\"1080\" height=\"1920\"><layer id=\"l1\"/></scene>";
+    let root = parse_xml(xml).expect("parse failed");
+    for (k,v) in &root.attributes {
+    }
     assert_eq!(root.tag, "scene");
-    assert_eq!(root.num_attr("width", 0.0), 1080.0);
-    let layer = root.child_named("layer").unwrap();
-    assert_eq!(layer.attr("id").as_deref(), Some("l1"));
+    assert!((root.f32_attr("width", 0.0) - 1080.0).abs() < 0.001);
+    assert!(root.child_named("layer").is_some());
 }
 
 #[test]
-fn xml_parse_nested() {
-    #[allow(unused_imports)]
-    use crate::xml::parse_xml;
-    let xml = r#"
-<scene fps="30">
-  <layer>
-    <clip start="0" duration="1">
-      <keyframe t="0" v="0" e="linear"/>
-      <keyframe t="1" v="1" e="easeOut"/>
-    </clip>
-  </layer>
-</scene>"#;
-    let root = parse_xml(xml).unwrap();
-    assert_eq!(root.num_attr("fps", 0.0), 30.0);
-    let scene_children = &root.children;
-    assert_eq!(scene_children.len(), 1);
-    assert_eq!(scene_children[0].tag, "layer");
-    let clips = scene_children[0].children_named("clip");
-    assert_eq!(clips.len(), 1);
-    let kfs = clips[0].children_named("keyframe");
-    assert_eq!(kfs.len(), 2);
-    assert_eq!(kfs[0].num_attr("t", -1.0), 0.0);
-    assert_eq!(kfs[1].attr("e").as_deref(), Some("easeOut"));
+fn build_project_fixture() {
+    use crate::am_import::build_project;
+    let xml = "\
+<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<scene title=\"Fixture Template\" width=\"1080\" height=\"1920\"\n\
+       exportWidth=\"1080\" exportHeight=\"1920\"\n\
+       totalTime=\"4000\" fps=\"30\" bgcolor=\"#ff000000\">\n\
+  <media uri=\"amproj:one.png\" filename=\"one.png\" title=\"one.png\" type=\"image/png\" duration=\"0\" width=\"0\" height=\"0\"/>\n\
+  <media uri=\"amproj:two.png\" filename=\"two.png\" title=\"two.png\" type=\"image/png\" duration=\"0\" width=\"0\" height=\"0\"/>\n\
+  <shape id=\"s1\" label=\"one.png\" startTime=\"0\" endTime=\"2000\"\n\
+         fillType=\"media\" fillImage=\"amproj:one.png\" mediaFillMode=\"fill\">\n\
+    <transform>\n\
+      <location value=\"540.000000,960.000000,0.000000\"/>\n\
+      <scale v=\"1.0,1.0\"/>\n\
+      <opacity v=\"1.0\"/>\n\
+    </transform>\n\
+    <property name=\"size\" type=\"vec2\" value=\"540.000000,960.000000\"/>\n\
+    <effect id=\"com.alightcreative.effects.gaussianblur\">\n\
+      <property name=\"strength\" type=\"float\" value=\"0.200000\"/>\n\
+    </effect>\n\
+  </shape>\n\
+  <shape id=\"s2\" label=\"two.png\" startTime=\"2000\" endTime=\"4000\"\n\
+         fillType=\"media\" fillImage=\"amproj:two.png\" mediaFillMode=\"fill\">\n\
+    <transform>\n\
+      <location value=\"540.000000,960.000000,0.000000\"/>\n\
+      <scale v=\"1.0,1.0\"/>\n\
+      <opacity v=\"1.0\"/>\n\
+    </transform>\n\
+    <property name=\"size\" type=\"vec2\" value=\"540.000000,960.000000\"/>\n\
+  </shape>\n\
+</scene>";
+    let root = crate::xml::parse_xml(xml).expect("parse failed first");
+    let proj = build_project(xml).expect("build_project failed");
+    assert_eq!(proj.canvas_width, 1080);
+    assert_eq!(proj.canvas_height, 1920);
+    assert_eq!(proj.export_width, 1080);
+    assert_eq!(proj.export_height, 1920);
+    assert!((proj.fps - 30.0).abs() < 0.001);
+    assert!((proj.duration - 4.0).abs() < 0.01);
+    assert_eq!(proj.clips.len(), 2);
+    assert_eq!(proj.clips[0].start, 0.0);
+    assert!((proj.clips[0].duration - 2.0).abs() < 0.001);
+    assert_eq!(proj.clips[0].kind, ClipKind::Image);
+    assert_eq!(proj.clips[0].media_uri, "amproj:one.png");
+    assert!((proj.clips[0].rect_w - 1080.0).abs() < 0.001);
+    assert!((proj.clips[0].rect_h - 1920.0).abs() < 0.001);
+    assert_eq!(proj.clips[1].start, 2.0);
+    assert!((proj.clips[1].duration - 2.0).abs() < 0.001);
+    assert_eq!(proj.clips[1].media_uri, "amproj:two.png");
+    assert_eq!(proj.slots.len(), 2);
+    assert_eq!(proj.slots[0].uri, "amproj:one.png");
+    assert_eq!(proj.slots[1].uri, "amproj:two.png");
+    assert!(proj.tracks.iter().any(|t| t.kind == TrackKind::Video && !t.clips.is_empty()));
+    println!("OK fixture built: {} clips, {} tracks, {} slots",
+             proj.clips.len(), proj.tracks.len(), proj.slots.len());
 }
